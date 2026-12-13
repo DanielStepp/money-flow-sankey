@@ -1,0 +1,18 @@
+[
+ {"id": "ev-card-1", "timestamp": "2026-12-09T18:12:03.000+0000", "title": "Händler B", "subtitle": null,
+  "amount": {"currency": "EUR", "value": -23.45}, "eventType": "card_successful_transaction", "status": "EXECUTED"},
+ {"id": "ev-in-1", "timestamp": "2026-12-08T09:00:00.000+0000", "title": "Max Mustermann", "subtitle": "Eingang",
+  "amount": {"currency": "EUR", "value": 800.0}, "eventType": "INCOMING_TRANSFER_DELEGATION", "status": "EXECUTED"},
+ {"id": "ev-sp-1", "timestamp": "2026-12-09T06:30:00.000+0000", "title": "MSCI World", "subtitle": "Sparplan ausgeführt",
+  "amount": {"currency": "EUR", "value": -250.0}, "eventType": "SAVINGS_PLAN_EXECUTED", "status": "EXECUTED"},
+ {"id": "ev-buy-1", "timestamp": "2026-12-05T14:00:00.000+0000", "title": "Long Beispiel AG", "subtitle": "Kauforder",
+  "amount": {"currency": "EUR", "value": -200.0}, "eventType": "TRADE_INVOICE", "status": "EXECUTED"},
+ {"id": "ev-sb-1", "timestamp": "2026-12-02T06:30:00.000+0000", "title": "MSCI World", "subtitle": "Saveback",
+  "amount": {"currency": "EUR", "value": -3.12}, "eventType": "benefits_saveback_execution", "status": "EXECUTED"},
+ {"id": "ev-int-1", "timestamp": "2026-12-01T02:00:00.000+0000", "title": "Zinsen", "subtitle": "2 % p.a.",
+  "amount": {"currency": "EUR", "value": 5.81}, "eventType": "INTEREST_PAYOUT", "status": "EXECUTED"},
+ {"id": "ev-cancel-1", "timestamp": "2026-12-03T10:00:00.000+0000", "title": "Händler C", "subtitle": null,
+  "amount": {"currency": "EUR", "value": -9.99}, "eventType": "card_failed_transaction", "status": "CANCELED"},
+ {"id": "ev-info-1", "timestamp": "2026-12-04T10:00:00.000+0000", "title": "Dokument", "subtitle": "Kontoauszug",
+  "eventType": "DOCUMENTS_ACCEPTED", "status": "EXECUTED"}
+]

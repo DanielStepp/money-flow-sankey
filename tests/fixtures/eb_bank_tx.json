@@ -1,0 +1,14 @@
+[
+ {"entry_reference": "2026120800001", "transaction_amount": {"currency": "EUR", "amount": "13.99"},
+  "creditor": {"name": "Händler A"}, "creditor_account": {"iban": "DE00111111111111111111"},
+  "debtor": null, "debtor_account": {"iban": "DE00222222222222222222"}, "bank_transaction_code": null,
+  "credit_debit_indicator": "DBIT", "status": "BOOK", "booking_date": "2026-12-08", "value_date": "2026-12-08",
+  "transaction_date": null, "remittance_information": ["302-0000000-0000000 Händler A Mktp DE", "Lastschrift / Belastung"]},
+ {"entry_reference": "2026120100002", "transaction_amount": {"currency": "EUR", "amount": "3100.00"},
+  "creditor": null, "debtor": {"name": "Arbeitgeber GmbH"}, "debtor_account": {"iban": "DE00333333333333333333"},
+  "credit_debit_indicator": "CRDT", "status": "BOOK", "booking_date": "2026-12-01", "value_date": "2026-12-01",
+  "transaction_date": null, "remittance_information": ["Gehalt 12/2026"]},
+ {"entry_reference": "2026121000003", "transaction_amount": {"currency": "EUR", "amount": "5.00"},
+  "creditor": {"name": "Kiosk"}, "credit_debit_indicator": "DBIT", "status": "PDNG",
+  "booking_date": "2026-12-10", "remittance_information": ["vorgemerkt"]}
+]

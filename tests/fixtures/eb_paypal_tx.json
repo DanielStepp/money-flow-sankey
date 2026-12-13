@@ -1,0 +1,7 @@
+[
+ {"entry_reference": "PP0000000001", "transaction_amount": {"currency": "EUR", "amount": "12.99"},
+  "creditor": {"name": "Online Shop"}, "debtor": {"name": "Max Muster"},
+  "bank_transaction_code": {"description": null, "code": "PAYMENT", "sub_code": "PAYMENT"},
+  "credit_debit_indicator": "DBIT", "status": "BOOK", "booking_date": null, "value_date": null,
+  "transaction_date": "2026-12-08", "remittance_information": null}
+]

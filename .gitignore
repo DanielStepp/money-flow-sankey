@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.html
+# real data and personal config never go into git
+data/
+config.toml
+*.csv
+!sample/*.csv
+
+# bank API keys and sessions
+secrets/
+*.pem
+.superpowers/

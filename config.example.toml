@@ -1,0 +1,90 @@
+# Copy to config.toml (git-ignored) and fill in. Everything is optional:
+# without config the tool uses the Finanzguru categories + "Umbuchung" flag.
+# `finanz-sankey inspect export.csv` lists the account names/IBANs found in your export.
+
+# Your own name as it appears as counterparty on transfers to yourself.
+eigene_namen = ["Max Mustermann"]
+
+# Use Finanzguru's own main/subcategories (true) or only your rules below (false).
+finanzguru_kategorien = true
+
+# Regex hints (case-insensitive); the defaults are shown.
+# spar_muster   = "trade ?republic|coinbase|scalable|bitpanda|tagesgeld|festgeld|sparplan|depot|wertpapier|sparkonto"
+# zins_muster   = "zins|dividende|ausschuettung|ausschüttung|interest|saveback|round ?up"
+# invest_muster = "kauf|verkauf|sparplan|order|wertpapier|buy|sell|trade|ausführung|ausfuehrung"
+
+# Own accounts. kind = "konsum" (giro, credit card, PayPal) or "spar" (Tagesgeld, depot, crypto).
+# Money from konsum -> spar counts as saving; konsum <-> konsum and spar <-> spar is ignored.
+# Booking lines that happen ON a spar account (ETF buys, the incoming side of a transfer) are
+# ignored too, except interest/dividends (= income) and card payments (= expense).
+[[konto]]
+name = "Girokonto"
+iban = "DE00 0000 0000 0000 0000 00"
+kind = "konsum"
+
+[[konto]]
+name = "Trade Republic"
+iban = "DE00 0000 0000 0000 0000 01"
+match = "trade ?republic"   # also recognise it by text when the IBAN is missing
+kind = "spar"
+
+[[konto]]
+name = "Coinbase"
+match = "coinbase"
+kind = "spar"
+
+# Rules: first match wins, before Finanzguru's category.
+# feld = text (counterparty + purpose, default) | gegenpartei | zweck | gegen_iban
+# betrag = "" | "positiv" | "negativ"
+# Special categories: "intern" (ignore, e.g. credit card settlement when the card is in the
+# export too) and "sparen" (counts as saving; unterkategorie = target name).
+[[regel]]
+match = "kreditkartenabrechnung|easybank"
+kategorie = "intern"
+
+[[regel]]
+match = "rewe|edeka|lidl|aldi|penny|netto|kaufland"
+feld = "gegenpartei"
+kategorie = "Lebensmittel"
+unterkategorie = "Supermarkt"
+
+[[regel]]
+match = "fitnessstudio"
+kategorie = "Freizeit"
+unterkategorie = "Sport"
+
+# If column detection fails, map logical field -> exact header of your file:
+# [spalten]
+# datum = "Buchungstag"
+# betrag = "Betrag"
+# gegenpartei = "Beguenstigter/Auftraggeber"
+# kategorie = "Analyse-Hauptkategorie"
+
+# Optional rule fields:
+#   ab = "2026-12-03"          rule only applies to bookings on/after this day
+#   fester_betrag = 19.90      split: this part gets kategorie/unterkategorie ...
+#   rest = "sparen"            ... and the remainder goes here ("sparen" or a category)
+#   rest_unterkategorie = "Rücklage Verein"
+# Example: monthly 100 € to a side account that only pays a 19.90 € club fee
+# [[regel]]
+# match = "DE00123456781234567890"
+# feld = "gegen_iban"
+# ab = "2026-12-03"
+# kategorie = "Freizeit"
+# unterkategorie = "Sport"
+# fester_betrag = 19.90
+# rest = "sparen"
+# rest_unterkategorie = "Rücklage Verein"
+
+# --- Verträge: werden automatisch aus regelmäßigen Abbuchungen erkannt (Seite "Verträge").
+# Hier nur Namen, Fristen und Notizen ergänzen oder Fehlerkennungen ausblenden.
+[[vertrag]]
+match = "netzanbieter"          # Regex auf die Gegenpartei
+name = "Internet Zuhause"
+laufzeit_ende = "2027-04-15"
+kuendigungsfrist_monate = 1     # Telegram meldet sich 30 Tage vor "kündigen bis"
+notiz = "Tarif 100 Mbit"
+
+[[vertrag]]
+match = "^msci"
+ignorieren = true
