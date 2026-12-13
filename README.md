@@ -1,11 +1,18 @@
 # money-flow-sankey
 
+[![Live demo](https://img.shields.io/badge/live_demo-open-2ea44f)](https://danielstepp.github.io/money-flow-sankey/)
+[![Live demo build](https://github.com/DanielStepp/money-flow-sankey/actions/workflows/demo.yml/badge.svg)](https://github.com/DanielStepp/money-flow-sankey/actions/workflows/demo.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **See where your money goes.** money-flow-sankey turns bank exports (Finanzguru `.xlsx`/`.csv`
 or a plain bank CSV) into an interactive money-flow Sankey diagram:
 **income → available → expense categories → subcategories**, plus **savings** per target account
 and what simply stayed on your accounts.
 
 ![Money flow of the last 12 months, generated sample data](docs/screenshot.png)
+
+**[Try the live demo](https://danielstepp.github.io/money-flow-sankey/)**: the full website built from generated sample data, no install needed.
 
 *(Screenshots are made from the generated sample data in `sample/`, not real data.)*
 
