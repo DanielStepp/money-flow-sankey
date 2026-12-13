@@ -5,47 +5,47 @@ from pathlib import Path
 
 import pytest
 
-from finanz_sankey.classify import SPAREN, BEWEGUNG, Config, Konto, Regel, classify
-from finanz_sankey.sync.traderepublic import TRClient, TRSessionExpired, to_transaction
+from money_flow_sankey.classify import SAVING, FLOW, Config, Account, Rule, classify
+from money_flow_sankey.sync.traderepublic import TRClient, TRSessionExpired, to_transaction
 
 FIX = Path(__file__).parent / "fixtures"
 TR = "DE75512108001245126199"
 EVENTS = {e["id"]: e for e in json.loads((FIX / "tr_events.json").read_text())}
 
 # the two TR rules from the real config.toml
-CFG = Config(konten=[Konto("Trade Republic Verrechnungskonto", "konsum", TR)], regeln=[
-    Regel(match="(limit|stop|market)?-?(buy|sell)-?order|kauforder|verkaufsorder|sparplan ausgef|^long \\d|^short \\d",
-          feld="zweck", kategorie="sparen", unterkategorie="Depot (Trade Republic)"),
-    Regel(match="^(long|short|turbo|call|put) ", feld="gegenpartei", kategorie="sparen",
-          unterkategorie="Depot (Trade Republic)")])
+CFG = Config(accounts=[Account("Trade Republic clearing account", "spending", TR)], rules=[
+    Rule(match="(limit|stop|market)?-?(buy|sell)-?order|kauforder|verkaufsorder|sparplan ausgef|^long \\d|^short \\d",
+          field="purpose", category="savings", subcategory="Depot (Trade Republic)"),
+    Rule(match="^(long|short|turbo|call|put) ", field="counterparty", category="savings",
+          subcategory="Depot (Trade Republic)")])
 
 
-@pytest.mark.parametrize("ev_id,betrag,party,zweck,day", [
+@pytest.mark.parametrize("ev_id,amount,party,purpose,day", [
     ("ev-card-1", -23.45, "Händler B", "", 9),
     ("ev-in-1", 800.0, "Max Mustermann", "Eingang", 8),
     ("ev-sp-1", -250.0, "MSCI World", "Sparplan ausgeführt", 9),
     ("ev-int-1", 5.81, "Zinsen", "2 % p.a.", 1),
 ])
-def test_mapping(ev_id, betrag, party, zweck, day):
+def test_mapping(ev_id, amount, party, purpose, day):
     ext, t = to_transaction(EVENTS[ev_id], TR)
     assert ext == ev_id
-    assert (t.betrag, t.gegenpartei, t.zweck, t.datum, t.konto) == (betrag, party, zweck, date(2026, 12, day), TR)
+    assert (t.amount, t.counterparty, t.purpose, t.booking_date, t.account) == (amount, party, purpose, date(2026, 12, day), TR)
 
 
 def test_savings_plan_is_saving():
     _, t = to_transaction(EVENTS["ev-sp-1"], TR)
-    assert classify(t, CFG).art == SPAREN
+    assert classify(t, CFG).kind == SAVING
 
 
 def test_card_payment_is_expense_with_merchant():
     _, t = to_transaction(EVENTS["ev-card-1"], TR)
     k = classify(t, CFG)
-    assert k.art == BEWEGUNG and k.t.gegenpartei == "Händler B"
+    assert k.kind == FLOW and k.t.counterparty == "Händler B"
 
 
 def test_buy_order_is_saving():
     _, t = to_transaction(EVENTS["ev-buy-1"], TR)
-    assert classify(t, CFG).art == SPAREN
+    assert classify(t, CFG).kind == SAVING
 
 
 def test_canceled_and_amountless_events_skipped():
@@ -58,7 +58,7 @@ def test_saveback_skipped():  # paid by TR, no cash leaves the account
 
 
 def test_no_order_methods_used():
-    src = (Path(__file__).parents[1] / "finanz_sankey/sync/traderepublic.py").read_text()
+    src = (Path(__file__).parents[1] / "money_flow_sankey/sync/traderepublic.py").read_text()
     assert not re.search(r"market_order|limit_order|stop_market_order|payout|create_savings_plan|"
                          r"change_savings_plan|cancel_", src)
 

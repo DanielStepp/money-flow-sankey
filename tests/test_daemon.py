@@ -3,12 +3,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from finanz_sankey.classify import Config, Konto
-from finanz_sankey.load import Transaction
-from finanz_sankey.sync.daemon import Daemon
-from finanz_sankey.sync.enablebanking import ConsentError
-from finanz_sankey.sync.store import Store
-from finanz_sankey.sync.traderepublic import TRSessionExpired
+from money_flow_sankey.classify import Config, Account
+from money_flow_sankey.load import Transaction
+from money_flow_sankey.sync.daemon import Daemon
+from money_flow_sankey.sync.enablebanking import ConsentError
+from money_flow_sankey.sync.store import Store
+from money_flow_sankey.sync.traderepublic import TRSessionExpired
 
 TZ = ZoneInfo("Europe/Berlin")
 GIRO = "DE02120300000000202051"
@@ -78,12 +78,12 @@ def env(tmp_path):
     store.put("consent:PayPal", {"session_id": "p", "accounts": [{"uid": "upp", "iban": ""}],
                                  "valid_until": "2027-06-10T00:00:00+00:00"})
     builds = []
-    cfg = Config(konten=[Konto("Musterbank Giro", "konsum", GIRO), Konto("PayPal", "konsum", "", "^PayPal$"),
-                         Konto("Trade Republic Verrechnungskonto", "konsum", TR)])
-    hist = [Transaction(datum=date(2026, 12, 1), betrag=-3, gegenpartei="Rewe", konto=GIRO, kategorie="Essen & Trinken")]
+    cfg = Config(accounts=[Account("Musterbank Giro", "spending", GIRO), Account("PayPal", "spending", "", "^PayPal$"),
+                         Account("Trade Republic clearing account", "spending", TR)])
+    hist = [Transaction(booking_date=date(2026, 12, 1), amount=-3, counterparty="Rewe", account=GIRO, category="Food & drinks")]
     d = Daemon(store=store, bot=FakeBot(), eb=FakeEB(), tr=FakeTR(), history=hist, config_loader=lambda: cfg,
                builder=lambda txs, cfg, items: builds.append(len(txs)), clock=clock, kuma=lambda: pings.append(1),
-               tr_konto=TR)
+               tr_account=TR)
     pings = []
     return d, clock, builds, pings
 
@@ -120,14 +120,14 @@ def test_tr_only_at_7_and_19(env):
 def test_questions_after_19_run_once(env):
     d, clock, *_ = env
     d.tick()  # 10:00: bookings arrive, no questions yet
-    assert not any("Welche Kategorie" in m for m, _ in d.bot.msgs)
+    assert not any("Which category" in m for m, _ in d.bot.msgs)
     clock.now = datetime(2026, 12, 14, 19, 0, tzinfo=TZ)
     d.tick()
-    asked = [m for m, _ in d.bot.msgs if "Welche Kategorie" in m]
+    asked = [m for m, _ in d.bot.msgs if "Which category" in m]
     assert {("Neuer Laden" in m) or ("Händler T" in m) for m in asked} == {True} and len(asked) == 2
     clock.now += timedelta(minutes=5)
     d.tick()
-    assert len([m for m, _ in d.bot.msgs if "Welche Kategorie" in m]) == 2
+    assert len([m for m, _ in d.bot.msgs if "Which category" in m]) == 2
 
 
 def test_consent_error_once_other_bank_continues(env):
@@ -136,7 +136,7 @@ def test_consent_error_once_other_bank_continues(env):
     d.tick()
     clock.now += timedelta(hours=7)
     d.tick()
-    warn = [m for m, _ in d.bot.msgs if "musterbank" in m.lower() and "/verbinden" in m]
+    warn = [m for m, _ in d.bot.msgs if "musterbank" in m.lower() and "/connect" in m]
     assert len(warn) == 1
     assert d.eb.calls.count("upp") == 2 and d.eb.calls.count("ucd") == 1  # broken consent not retried
 
@@ -148,8 +148,8 @@ def test_tr_session_expired_one_message_no_login(env):
     d.tick()
     clock.now = datetime(2026, 12, 14, 19, 0, tzinfo=TZ)
     d.tick()
-    msgs = [(m, b) for m, b in d.bot.msgs if "Trade Republic" in m and "Anmeldung" in m]
-    assert len(msgs) == 1 and msgs[0][1] == [[("Jetzt anmelden", "tr:login")]]
+    msgs = [(m, b) for m, b in d.bot.msgs if "Trade Republic" in m and "login" in m]
+    assert len(msgs) == 1 and msgs[0][1] == [[("Log in now", "tr:login")]]
     assert d.tr.logins == 0
 
 
@@ -157,10 +157,10 @@ def test_alert_after_two_failures(env):
     d, clock, *_ = env
     d.eb.fail["upp"] = RuntimeError("timeout")
     d.tick()
-    assert not any("fehlgeschlagen" in m for m, _ in d.bot.msgs)
+    assert not any("failed" in m for m, _ in d.bot.msgs)
     clock.now += timedelta(hours=6, minutes=1)
     d.tick()
-    assert len([m for m, _ in d.bot.msgs if "PayPal" in m and "fehlgeschlagen" in m]) == 1
+    assert len([m for m, _ in d.bot.msgs if "PayPal" in m and "failed" in m]) == 1
 
 
 def test_rebuild_once_per_tick_with_new_bookings(env):
@@ -190,8 +190,8 @@ def test_consent_expiry_warning_once(env):
     d.tick()
     clock.now += timedelta(days=1)
     d.tick()
-    warn = [m for m, _ in d.bot.msgs if "PayPal" in m and "läuft" in m]
-    assert len(warn) == 1 and "20.12.2026" in warn[0]
+    warn = [m for m, _ in d.bot.msgs if "PayPal" in m and "expires" in m]
+    assert len(warn) == 1 and "2026-12-20" in warn[0]
 
 
 def test_bad_config_keeps_last_good(env, tmp_path):
@@ -215,13 +215,13 @@ def test_tr_login_flow_triggers_fetch(env):
     d.tr_login_blocking()
     assert d.tr.logins == 1 and d.store.get("tr_force") is True
     d.tick()
-    assert d.tr.calls == 1 and any("angemeldet" in m for m, _ in d.bot.msgs)
+    assert d.tr.calls == 1 and any("logged in" in m for m, _ in d.bot.msgs)
 
 
 def test_accounts_mapped_to_config_names(env):
     d, *_ = env
     d.tick()
-    names = {(t.konto, t.konto_name) for t in d.store.transactions()}
+    names = {(t.account, t.account_name) for t in d.store.transactions()}
     assert (GIRO, "Musterbank Giro") in names and ("", "PayPal") in names
 
 
@@ -234,7 +234,7 @@ def test_sync_all_runs_everything_and_rebuilds(env):
 def test_build_daemon_wiring(tmp_path):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
-    from finanz_sankey.sync.app import build_daemon
+    from money_flow_sankey.sync.app import build_daemon
     data, secrets, site = tmp_path / "data", tmp_path / "secrets", tmp_path / "site"
     for p in (data, secrets, site):
         p.mkdir()
@@ -242,11 +242,11 @@ def test_build_daemon_wiring(tmp_path):
     (secrets / "00000000-0000-4000-8000-000000000000.pem").write_bytes(key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     (secrets / "telegram_token").write_text("123:abc\n")
-    (data / "config.toml").write_text('[[konto]]\nname = "Trade Republic Verrechnungskonto"\niban = "DE70"\n')
+    (data / "config.toml").write_text('[[account]]\nname = "Trade Republic clearing account"\niban = "DE70"\n')
     d, ctx = build_daemon(data, secrets, site, chat=123456789)
     assert d.tr is None  # no tr_credentials yet
     assert d.eb.app_id == "00000000-0000-4000-8000-000000000000" and ctx.bot.chat_id == 123456789
-    assert d.tr_konto == "DE70" and d.heartbeat == data / "heartbeat"
+    assert d.tr_account == "DE70" and d.heartbeat == data / "heartbeat"
 
 
 # ---- final review fixes ----
@@ -272,7 +272,7 @@ def test_consent_message_retried_when_telegram_fails(env):
     clock.now += timedelta(hours=6, minutes=1)
     d.tick()
     assert (d.store.get("consent:Musterbank") or {}).get("broken")
-    assert len([m for m, _ in d.bot.msgs if "musterbank" in m.lower() and "/verbinden" in m]) == 1
+    assert len([m for m, _ in d.bot.msgs if "musterbank" in m.lower() and "/connect" in m]) == 1
 
 
 def test_expiry_warning_retried_when_telegram_fails(env):
@@ -287,7 +287,7 @@ def test_expiry_warning_retried_when_telegram_fails(env):
     except RuntimeError:
         pass
     d.check_consents()
-    assert len([m for m, _ in d.bot.msgs if "läuft" in m]) == 1
+    assert len([m for m, _ in d.bot.msgs if "expires" in m]) == 1
 
 
 def test_rebuild_uses_fresh_config(env):
@@ -305,22 +305,22 @@ def test_questions_without_tr(env):
     d.tr = None
     clock.now = datetime(2026, 12, 14, 19, 0, tzinfo=TZ)
     d.tick()
-    assert any("Welche Kategorie" in m for m, _ in d.bot.msgs)
+    assert any("Which category" in m for m, _ in d.bot.msgs)
 
 
 def test_paypal_without_iban_gets_configured_name(env):
     d, *_ = env
-    cfg = Config(konten=[Konto("Musterbank Giro", "konsum", GIRO), Konto("PayPal (privat)", "konsum", "", "^x$")])
+    cfg = Config(accounts=[Account("Musterbank Giro", "spending", GIRO), Account("PayPal (privat)", "spending", "", "^x$")])
     d.config_loader = lambda: cfg
     d.tick()
-    assert ("", "PayPal (privat)") in {(t.konto, t.konto_name) for t in d.store.transactions()}
+    assert ("", "PayPal (privat)") in {(t.account, t.account_name) for t in d.store.transactions()}
 
 
-def _contract_items(party, betraege, start=date(2026, 1, 3)):
-    from finanz_sankey.classify import BEWEGUNG, Klassifiziert
+def _contract_items(party, amounts, start=date(2026, 1, 3)):
+    from money_flow_sankey.classify import FLOW, Classified
     out, d = [], start
-    for b in betraege:
-        out.append(Klassifiziert(Transaction(datum=d, betrag=-b, gegenpartei=party), BEWEGUNG, "Abos"))
+    for b in amounts:
+        out.append(Classified(Transaction(booking_date=d, amount=-b, counterparty=party), FLOW, "Subscriptions"))
         d = date(d.year + (d.month == 12), d.month % 12 + 1, d.day)
     return out
 
@@ -329,36 +329,36 @@ def test_contract_price_increase_notified_once(env):
     d, clock, *_ = env
     items = _contract_items("Netflix", [4.0] * 9 + [6.0] * 3)  # rise on 2026-10-03, last 2026-12-03
     d.items = lambda: ([], items)
-    d.check_vertraege()
-    d.check_vertraege()
+    d.check_contracts()
+    d.check_contracts()
     msgs = [m for m, _ in d.bot.msgs if "Netflix" in m]
-    assert len(msgs) == 1 and "4,00" in msgs[0] and "6,00" in msgs[0]
+    assert len(msgs) == 1 and "4.00" in msgs[0] and "6.00" in msgs[0]
 
 
 def test_old_price_increase_not_notified(env):
     d, *_ = env
-    items = _contract_items("Miete", [1125.0] * 2 + [1175.0] * 10)  # rise 2026-03-03
+    items = _contract_items("Rent", [1125.0] * 2 + [1175.0] * 10)  # rise 2026-03-03
     d.items = lambda: ([], items)
-    d.check_vertraege()
+    d.check_contracts()
     assert not d.bot.msgs
 
 
 def test_contract_deadline_notified_once(env):
     d, clock, *_ = env
-    d.cfg.vertraege = [{"match": "netzanbieter", "laufzeit_ende": "2027-02-01", "kuendigungsfrist_monate": 1}]
+    d.cfg.contracts = [{"match": "netzanbieter", "term_end": "2027-02-01", "notice_months": 1}]
     items = _contract_items("Netzanbieter", [39.99] * 12)
     d.items = lambda: ([], items)
-    d.check_vertraege()  # 2026-12-14: cancel by 2027-01-01 = 18 days
+    d.check_contracts()  # 2026-12-14: cancel by 2027-01-01 = 18 days
     clock.now += timedelta(days=1)
-    d.check_vertraege()
+    d.check_contracts()
     msgs = [m for m, _ in d.bot.msgs if "Netzanbieter" in m]
-    assert len(msgs) == 1 and "01.01.2027" in msgs[0]
+    assert len(msgs) == 1 and "2027-01-01" in msgs[0]
 
 
 def test_tick_checks_contracts_daily(env):
     d, clock, *_ = env
     calls = []
-    d.check_vertraege = lambda: calls.append(1)
+    d.check_contracts = lambda: calls.append(1)
     d.tick()
     clock.now += timedelta(minutes=1)
     d.tick()
@@ -379,7 +379,7 @@ def test_site_rebuilt_daily_without_new_bookings(env):
 
 
 def test_watchdog_expires_after_30_minutes():
-    from finanz_sankey.sync.daemon import watchdog_expired
+    from money_flow_sankey.sync.daemon import watchdog_expired
     t0 = datetime(2026, 12, 14, 10, 0, tzinfo=TZ)
     assert not watchdog_expired(t0, t0 + timedelta(minutes=29))
     assert watchdog_expired(t0, t0 + timedelta(minutes=31))
@@ -388,15 +388,15 @@ def test_watchdog_expires_after_30_minutes():
 def test_daily_backup_keeps_14(env, tmp_path):
     d, clock, *_ = env
     d.backup_dir = tmp_path / "backup"
-    gel = tmp_path / "gelernt.toml"
+    gel = tmp_path / "learned.toml"
     gel.write_text("# x\n")
-    d.gelernt = gel
+    d.learned = gel
     for _ in range(16):
         d.tick()
         clock.now += timedelta(days=1)
     files = sorted(p.name for p in d.backup_dir.iterdir())
     assert len([f for f in files if f.endswith(".sqlite")]) == 14
-    assert any(f.startswith("gelernt-") for f in files)
+    assert any(f.startswith("learned-") for f in files)
     import sqlite3
     newest = sorted(d.backup_dir.glob("bank-*.sqlite"))[-1]
     assert sqlite3.connect(newest).execute("select count(*) from bookings").fetchone()[0] > 0
@@ -408,5 +408,5 @@ def test_failure_alert_says_what_to_do(env):
     d.tick()
     clock.now += timedelta(hours=6, minutes=1)
     d.tick()
-    msg = [m for m, _ in d.bot.msgs if "fehlgeschlagen" in m][0]
+    msg = [m for m, _ in d.bot.msgs if "failed" in m][0]
     assert "/status" in msg

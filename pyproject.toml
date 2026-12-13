@@ -1,7 +1,7 @@
 [project]
-name = "finanz-sankey"
+name = "money-flow-sankey"
 version = "0.1.0"
-description = "German bank / Finanzguru exports -> interactive money-flow Sankey website, optional PSD2 bank sync"
+description = "Bank / Finanzguru exports -> interactive money-flow Sankey website, optional PSD2 bank sync"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-finanz-sankey = "finanz_sankey.cli:main"
+money-flow-sankey = "money_flow_sankey.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

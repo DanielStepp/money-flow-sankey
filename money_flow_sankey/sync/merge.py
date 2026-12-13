@@ -6,10 +6,10 @@ from ..load import Transaction
 
 
 def _account_key(t: Transaction, cfg: Config) -> str:
-    for k in cfg.konten:
-        if k.matches_own(t.konto, t.konto_name):
+    for k in cfg.accounts:
+        if k.matches_own(t.account, t.account_name):
             return k.name
-    return f"?{t.konto or t.konto_name}"
+    return f"?{t.account or t.account_name}"
 
 
 def merge_history(history: list[Transaction], bank: list[Transaction], cfg: Config) -> list[Transaction]:
@@ -18,10 +18,10 @@ def merge_history(history: list[Transaction], bank: list[Transaction], cfg: Conf
     cutoff: dict[str, object] = {}
     for t in history:
         k = _account_key(t, cfg)
-        if k not in cutoff or t.datum > cutoff[k]:
-            cutoff[k] = t.datum
+        if k not in cutoff or t.booking_date > cutoff[k]:
+            cutoff[k] = t.booking_date
     bank_accounts = {_account_key(t, cfg) for t in bank}
-    out = [t for t in history if not (_account_key(t, cfg) in bank_accounts and t.datum >= cutoff[_account_key(t, cfg)])]
-    out += [t for t in bank if _account_key(t, cfg) not in cutoff or t.datum >= cutoff[_account_key(t, cfg)]]
-    out.sort(key=lambda t: t.datum)
+    out = [t for t in history if not (_account_key(t, cfg) in bank_accounts and t.booking_date >= cutoff[_account_key(t, cfg)])]
+    out += [t for t in bank if _account_key(t, cfg) not in cutoff or t.booking_date >= cutoff[_account_key(t, cfg)]]
+    out.sort(key=lambda t: t.booking_date)
     return out

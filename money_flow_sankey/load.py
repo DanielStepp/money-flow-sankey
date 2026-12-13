@@ -1,7 +1,7 @@
 """Read bank/Finanzguru CSV exports into Transaction objects.
 
 Column names are matched via aliases because the exact Finanzguru header is not
-documented; override them in config.toml under [spalten] if detection fails.
+documented; override them in config.toml under [columns] if detection fails.
 """
 from __future__ import annotations
 
@@ -14,20 +14,20 @@ from datetime import date, datetime
 from pathlib import Path
 
 ALIASES: dict[str, list[str]] = {
-    "datum": ["Buchungstag", "Buchungsdatum", "Datum", "Wertstellung", "Valuta", "Date"],
-    "betrag": ["Betrag", "Betrag (EUR)", "Umsatz", "Amount", "Analyse-Betrag"],
-    "gegenpartei": ["Beguenstigter/Auftraggeber", "Begünstigter/Auftraggeber", "Empfänger",
+    "booking_date": ["Buchungstag", "Buchungsdatum", "Datum", "Wertstellung", "Valuta", "Date"],
+    "amount": ["Betrag", "Betrag (EUR)", "Umsatz", "Amount", "Analyse-Betrag"],
+    "counterparty": ["Beguenstigter/Auftraggeber", "Begünstigter/Auftraggeber", "Empfänger",
                     "Zahlungsempfänger", "Auftraggeber", "Name", "Gegenpartei", "Payee"],
-    "gegen_iban": ["IBAN Beguenstigter/Auftraggeber", "IBAN Begünstigter/Auftraggeber",
+    "counter_iban": ["IBAN Beguenstigter/Auftraggeber", "IBAN Begünstigter/Auftraggeber",
                    "IBAN Gegenkonto", "Gegenkonto", "IBAN"],
-    "zweck": ["Verwendungszweck", "Buchungstext", "Beschreibung", "Description"],
-    "konto": ["Referenzkonto", "IBAN Referenzkonto", "Konto", "Account"],
-    "konto_name": ["Name Referenzkonto", "Kontoname", "Account Name"],
-    "kategorie": ["Analyse-Hauptkategorie", "Hauptkategorie", "Kategorie", "Category"],
-    "unterkategorie": ["Analyse-Unterkategorie", "Unterkategorie", "Subcategory"],
-    "umbuchung": ["Analyse-Umbuchung", "Umbuchung"],
+    "purpose": ["Verwendungszweck", "Buchungstext", "Beschreibung", "Description"],
+    "account": ["Referenzkonto", "IBAN Referenzkonto", "Konto", "Account"],
+    "account_name": ["Name Referenzkonto", "Kontoname", "Account Name"],
+    "category": ["Analyse-Hauptkategorie", "Hauptkategorie", "Kategorie", "Category"],
+    "subcategory": ["Analyse-Unterkategorie", "Unterkategorie", "Subcategory"],
+    "transfer": ["Analyse-Umbuchung", "Transfer"],
 }
-REQUIRED = ("datum", "betrag")
+REQUIRED = ("booking_date", "amount")
 
 
 def _norm(s: str) -> str:
@@ -44,29 +44,29 @@ def norm_party(s: str) -> str:
 
 @dataclass
 class Transaction:
-    datum: date
-    betrag: float  # negative = money leaves the account
-    gegenpartei: str = ""
-    gegen_iban: str = ""
-    zweck: str = ""
-    konto: str = ""
-    konto_name: str = ""
-    kategorie: str = ""
-    unterkategorie: str = ""
-    umbuchung: bool = False
-    quelle: str = ""  # file name
+    booking_date: date
+    amount: float  # negative = money leaves the account
+    counterparty: str = ""
+    counter_iban: str = ""
+    purpose: str = ""
+    account: str = ""
+    account_name: str = ""
+    category: str = ""
+    subcategory: str = ""
+    transfer_flag: bool = False
+    source: str = ""  # file name
     extra: dict = field(default_factory=dict)
 
     @property
-    def gegenpartei_norm(self) -> str:
-        return norm_party(self.gegenpartei)
+    def counterparty_norm(self) -> str:
+        return norm_party(self.counterparty)
 
     @property
     def text(self) -> str:
-        return f"{self.gegenpartei} {self.zweck}"
+        return f"{self.counterparty} {self.purpose}"
 
     def key(self) -> tuple:
-        return (self.datum, round(self.betrag, 2), self.konto, self.gegenpartei, self.zweck)
+        return (self.booking_date, round(self.amount, 2), self.account, self.counterparty, self.purpose)
 
 
 def parse_amount(raw: str) -> float:
@@ -123,12 +123,12 @@ def detect_columns(header: list[str], overrides: dict[str, str] | None = None) -
                 break
     for fld, col in (overrides or {}).items():
         if col not in header:
-            raise ValueError(f"[spalten] {fld} = {col!r} nicht im Header: {header}")
+            raise ValueError(f"[columns] {fld} = {col!r} is not in the header: {header}")
         mapping[fld] = col
     missing = [f for f in REQUIRED if f not in mapping]
     if missing:
-        raise ValueError(f"Pflichtspalten nicht gefunden: {missing}. Header: {header}. "
-                         "Bitte in config.toml unter [spalten] zuordnen.")
+        raise ValueError(f"Required columns not found: {missing}. Header: {header}. "
+                         "Map them in config.toml under [columns].")
     return mapping
 
 
@@ -136,7 +136,7 @@ def _skip_preamble(text: str) -> str:
     """Some bank exports have metadata lines before the real header: start at the
     first line that contains a date-like alias."""
     lines = text.splitlines()
-    date_aliases = {_norm(a) for a in ALIASES["datum"]}
+    date_aliases = {_norm(a) for a in ALIASES["booking_date"]}
     for i, line in enumerate(lines[:30]):
         cells = re.split(r"[;,\t]", line)
         if any(_norm(c.strip('"')) in date_aliases for c in cells):
@@ -186,22 +186,22 @@ def read_csv(path: Path, overrides: dict[str, str] | None = None) -> tuple[list[
     mapping = detect_columns(header, overrides)
     out: list[Transaction] = []
     for n, row in enumerate(rows, start=2):
-        if not _s(row.get(mapping["datum"])):
+        if not _s(row.get(mapping["booking_date"])):
             continue
         try:
             t = Transaction(
-                datum=_as_date(row[mapping["datum"]]),
-                betrag=_as_amount(row[mapping["betrag"]]),
-                quelle=path.name,
+                booking_date=_as_date(row[mapping["booking_date"]]),
+                amount=_as_amount(row[mapping["amount"]]),
+                source=path.name,
             )
         except (ValueError, KeyError) as e:
-            raise ValueError(f"{path.name} Zeile {n}: {e}") from e
-        for fld in ("gegenpartei", "gegen_iban", "zweck", "konto", "konto_name", "kategorie", "unterkategorie"):
+            raise ValueError(f"{path.name} line {n}: {e}") from e
+        for fld in ("counterparty", "counter_iban", "purpose", "account", "account_name", "category", "subcategory"):
             if fld in mapping:
                 setattr(t, fld, _s(row.get(mapping[fld])))
-        t.gegen_iban = t.gegen_iban.replace(" ", "").upper()
-        if "umbuchung" in mapping:
-            t.umbuchung = _truthy(_s(row.get(mapping["umbuchung"])))
+        t.counter_iban = t.counter_iban.replace(" ", "").upper()
+        if "transfer" in mapping:
+            t.transfer_flag = _truthy(_s(row.get(mapping["transfer"])))
         t.extra = {k: v for k, v in row.items() if k not in mapping.values()}
         out.append(t)
     return out, mapping
@@ -221,5 +221,5 @@ def load_all(paths: list[Path], overrides: dict[str, str] | None = None) -> list
                 best[k] = n
                 first_seen[k] = [t for t in txs if t.key() == k]
     result = [t for k in best for t in first_seen[k]]
-    result.sort(key=lambda t: t.datum)
+    result.sort(key=lambda t: t.booking_date)
     return result

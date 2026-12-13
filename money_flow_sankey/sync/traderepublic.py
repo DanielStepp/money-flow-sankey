@@ -50,12 +50,12 @@ class TRClient:
         return list(tl.events)
 
 
-def to_transaction(ev: dict, konto: str) -> tuple[str, Transaction] | None:
+def to_transaction(ev: dict, account: str) -> tuple[str, Transaction] | None:
     value = (ev.get("amount") or {}).get("value")
     etype = (ev.get("eventType") or "").lower()
     if value is None or (ev.get("status") or "").upper() != "EXECUTED" or any(s in etype for s in SKIP_TYPES):
         return None
     d = datetime.fromisoformat(ev["timestamp"][:19]).date()
-    t = Transaction(datum=d, betrag=float(value), gegenpartei=ev.get("title") or "", zweck=ev.get("subtitle") or "",
-                    konto=konto, konto_name="Trade Republic Verrechnungskonto")
+    t = Transaction(booking_date=d, amount=float(value), counterparty=ev.get("title") or "", purpose=ev.get("subtitle") or "",
+                    account=account, account_name="Trade Republic clearing account")
     return ev["id"], t

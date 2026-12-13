@@ -1,16 +1,16 @@
 from datetime import date
 
-from finanz_sankey.classify import Config, Konto
-from finanz_sankey.load import Transaction
-from finanz_sankey.sync.merge import merge_history
+from money_flow_sankey.classify import Config, Account
+from money_flow_sankey.load import Transaction
+from money_flow_sankey.sync.merge import merge_history
 
 GIRO = "DE02120300000000202051"
-CFG = Config(konten=[Konto("Musterbank Giro", "konsum", GIRO),
-                     Konto("PayPal", "konsum", "", r"^max\.mustermann@example\.org")])
+CFG = Config(accounts=[Account("Musterbank Giro", "spending", GIRO),
+                     Account("PayPal", "spending", "", r"^max\.mustermann@example\.org")])
 
 
-def t(d, konto, name, betrag=-1.0, q=""):
-    return Transaction(datum=d, betrag=betrag, konto=konto, konto_name=name, quelle=q)
+def t(d, account, name, amount=-1.0, q=""):
+    return Transaction(booking_date=d, amount=amount, account=account, account_name=name, source=q)
 
 
 def test_cutoff_per_account():
@@ -19,14 +19,14 @@ def test_cutoff_per_account():
     bank = [t(date(2026, 11, 20), GIRO, "Musterbank Giro", q="eb"), t(date(2026, 12, 1), GIRO, "Musterbank Giro", q="eb"),
             t(date(2026, 12, 5), GIRO, "Musterbank Giro", q="eb")]
     out = merge_history(hist, bank, CFG)
-    assert [(x.datum.day, x.quelle) for x in out] == [(8, "fg"), (25, "fg"), (1, "eb"), (5, "eb")]
+    assert [(x.booking_date.day, x.source) for x in out] == [(8, "fg"), (25, "fg"), (1, "eb"), (5, "eb")]
 
 
 def test_accounts_matched_by_config():
     # history names the account "Girokonto", bank data "Musterbank Giro": both are the configured IBAN account
     hist = [t(date(2026, 12, 1), GIRO, "Girokonto", q="fg")]
     bank = [t(date(2026, 12, 1), GIRO, "Musterbank Giro", q="eb")]
-    assert [x.quelle for x in merge_history(hist, bank, CFG)] == ["eb"]
+    assert [x.source for x in merge_history(hist, bank, CFG)] == ["eb"]
 
 
 def test_bank_account_without_history_kept_whole():
@@ -36,8 +36,8 @@ def test_bank_account_without_history_kept_whole():
 
 def test_build_site_writes_pages(tmp_path):
     from pathlib import Path
-    from finanz_sankey.cli import build_site
-    from finanz_sankey.load import load_all
+    from money_flow_sankey.cli import build_site
+    from money_flow_sankey.load import load_all
     root = Path(__file__).resolve().parents[1]
     txs = load_all(sorted((root / "sample").glob("*.csv")))
     n = build_site(txs, Config(), tmp_path / "site")
@@ -47,12 +47,12 @@ def test_build_site_writes_pages(tmp_path):
 def test_build_site_uses_given_items(tmp_path):
     from dataclasses import replace
     from pathlib import Path
-    from finanz_sankey.classify import classify_all
-    from finanz_sankey.cli import build_site
-    from finanz_sankey.load import load_all
+    from money_flow_sankey.classify import classify_all
+    from money_flow_sankey.cli import build_site
+    from money_flow_sankey.load import load_all
     root = Path(__file__).resolve().parents[1]
     txs = load_all(sorted((root / "sample").glob("*.csv")))
-    items = [replace(k, kategorie="Testkategorie") if k.art == "bewegung" and k.t.betrag < 0 else k
+    items = [replace(k, category="Testkategorie") if k.kind == "flow" and k.t.amount < 0 else k
              for k in classify_all(txs, Config())]
     build_site(txs, Config(), tmp_path / "s", items=items)
     assert "Testkategorie" in (tmp_path / "s" / "index.html").read_text()

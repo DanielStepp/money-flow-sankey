@@ -14,7 +14,7 @@ from .store import Store
 from .telegram import Bot, BotContext
 from .traderepublic import TRClient
 
-TR_KONTO_NAME = "Trade Republic Verrechnungskonto"
+TR_ACCOUNT_NAME = "Trade Republic clearing account"
 
 
 def build_daemon(data: Path, secrets: Path, site: Path, chat: int) -> tuple[Daemon, BotContext]:
@@ -24,8 +24,8 @@ def build_daemon(data: Path, secrets: Path, site: Path, chat: int) -> tuple[Daem
     config_loader = lambda: Config.load(data / "config.toml")  # noqa: E731
     cfg = config_loader()
     pem = next(secrets.glob("*.pem"))
-    banks = tuple(b.strip() for b in os.environ.get("FINANZ_SANKEY_BANKS", "").split(",") if b.strip())
-    redirect = os.environ.get("FINANZ_SANKEY_REDIRECT_URL")
+    banks = tuple(b.strip() for b in os.environ.get("MONEY_FLOW_SANKEY_BANKS", "").split(",") if b.strip())
+    redirect = os.environ.get("MONEY_FLOW_SANKEY_REDIRECT_URL")
     eb = EBClient(pem.stem, pem, redirect_url=redirect) if redirect else EBClient(pem.stem, pem)
     tr = None
     creds = secrets / "tr_credentials"
@@ -37,13 +37,13 @@ def build_daemon(data: Path, secrets: Path, site: Path, chat: int) -> tuple[Daem
     if kuma_file.exists():
         url = kuma_file.read_text().strip()
         kuma = lambda: requests.get(url, timeout=10)  # noqa: E731
-    tr_konto = next((k.iban for k in cfg.konten if k.name == TR_KONTO_NAME), "")
+    tr_account = next((k.iban for k in cfg.accounts if k.name == TR_ACCOUNT_NAME), "")
     store = Store(data / "bank.sqlite")
     bot = Bot((secrets / "telegram_token").read_text().strip(), chat)
     d = Daemon(store=store, bot=bot, eb=eb, tr=tr, history=history, config_loader=config_loader,
                builder=lambda txs, cfg, items: build_site(txs, cfg, site, items=items),
-               kuma=kuma, tr_konto=tr_konto, heartbeat=data / "heartbeat",
-               backup_dir=data / "backup", gelernt=data / "gelernt.toml", banks=banks)
-    ctx = BotContext(store=store, bot=bot, eb=eb, gelernt=data / "gelernt.toml", kategorien=d.kategorien,
+               kuma=kuma, tr_account=tr_account, heartbeat=data / "heartbeat",
+               backup_dir=data / "backup", learned=data / "learned.toml", banks=banks)
+    ctx = BotContext(store=store, bot=bot, eb=eb, learned=data / "learned.toml", categories=d.categories,
                      start_tr_login=d.start_tr_login, rebuild=d.rebuild, banks=banks)
     return d, ctx

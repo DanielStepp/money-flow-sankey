@@ -1,12 +1,12 @@
 from datetime import date
 
-from finanz_sankey.load import Transaction
-from finanz_sankey.sync.store import Store, ext_id_fallback
+from money_flow_sankey.load import Transaction
+from money_flow_sankey.sync.store import Store, ext_id_fallback
 
 
 def t(**kw):
-    base = dict(datum=date(2026, 12, 8), betrag=-13.99, gegenpartei="Händler A", zweck="Bestellung 1",
-                konto="DE00", konto_name="Musterbank Giro", gegen_iban="DE99")
+    base = dict(booking_date=date(2026, 12, 8), amount=-13.99, counterparty="Händler A", purpose="Bestellung 1",
+                account="DE00", account_name="Musterbank Giro", counter_iban="DE99")
     base.update(kw)
     return Transaction(**base)
 
@@ -22,7 +22,7 @@ def test_transactions_roundtrip(tmp_path):
     s = Store(tmp_path / "b.sqlite")
     s.add_bookings("eb", [("ref1", t(), {})])
     [r] = Store(tmp_path / "b.sqlite").transactions()
-    assert (r.datum, r.betrag, r.gegenpartei, r.zweck, r.konto, r.konto_name, r.gegen_iban, r.quelle) == (
+    assert (r.booking_date, r.amount, r.counterparty, r.purpose, r.account, r.account_name, r.counter_iban, r.source) == (
         date(2026, 12, 8), -13.99, "Händler A", "Bestellung 1", "DE00", "Musterbank Giro", "DE99", "eb")
 
 
@@ -45,4 +45,4 @@ def test_failures_in_a_row(tmp_path):
 
 def test_ext_id_fallback_stable():
     assert ext_id_fallback("DE00", t()) == ext_id_fallback("DE00", t())
-    assert ext_id_fallback("DE00", t()) != ext_id_fallback("DE00", t(betrag=-14.0))
+    assert ext_id_fallback("DE00", t()) != ext_id_fallback("DE00", t(amount=-14.0))

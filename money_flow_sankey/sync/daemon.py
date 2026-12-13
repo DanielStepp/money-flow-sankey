@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from ..classify import BEWEGUNG, Config, classify_all, split_bonus
+from ..classify import FLOW, Config, classify_all, split_bonus
 from ..load import Transaction
 from . import enablebanking, traderepublic
 from .categorise import apply_mapping, learn_mapping, open_questions
@@ -21,15 +21,15 @@ from .store import Store
 from .telegram import ASPSPS, BotContext, send_question
 from .traderepublic import TRSessionExpired
 
-log = logging.getLogger("finanz-sync")
+log = logging.getLogger("money-flow-sync")
 TZ = ZoneInfo("Europe/Berlin")
 EB_INTERVAL = timedelta(hours=6)
 TR_SLOTS = (7, 19)
 QUESTION_HOUR = 19
 MAX_QUESTIONS = 10
 WARN_BEFORE = timedelta(days=7)
-ERHOEHUNG_NEU_TAGE = 120  # price increases older than this are history, not news
-FRIST_TAGE = 30
+INCREASE_NEWS_DAYS = 120  # price increases older than this are history, not news
+DEADLINE_DAYS = 30
 WATCHDOG = timedelta(minutes=30)  # no finished tick for this long -> exit, Docker restarts the container
 BACKUPS_KEEP = 14
 
@@ -41,13 +41,13 @@ def watchdog_expired(last: datetime, now: datetime) -> bool:
 class Daemon:
     def __init__(self, store: Store, bot, eb, tr, history: list[Transaction], config_loader: Callable[[], Config],
                  builder: Callable, clock: Callable[[], datetime] = lambda: datetime.now(TZ),
-                 kuma: Callable[[], None] | None = None, tr_konto: str = "", heartbeat: Path | None = None,
-                 backup_dir: Path | None = None, gelernt: Path | None = None,
+                 kuma: Callable[[], None] | None = None, tr_account: str = "", heartbeat: Path | None = None,
+                 backup_dir: Path | None = None, learned: Path | None = None,
                  banks: tuple[str, ...] = ASPSPS):
         self.store, self.bot, self.eb, self.tr = store, bot, eb, tr
         self.history, self.config_loader, self.builder = history, config_loader, builder
-        self.clock, self.kuma, self.tr_konto, self.heartbeat = clock, kuma, tr_konto, heartbeat
-        self.backup_dir, self.gelernt, self.banks = backup_dir, gelernt, tuple(banks)
+        self.clock, self.kuma, self.tr_account, self.heartbeat = clock, kuma, tr_account, heartbeat
+        self.backup_dir, self.learned, self.banks = backup_dir, learned, tuple(banks)
         self.mapping = learn_mapping(history)
         self.cfg = config_loader()
         self._cfg_error = ""
@@ -64,32 +64,32 @@ class Daemon:
         except Exception as e:  # keep the last good config
             if str(e) != self._cfg_error:
                 self._cfg_error = str(e)
-                self.bot.send(f"config.toml fehlerhaft, ich rechne mit der letzten guten Version weiter: {e}")
+                self.bot.send(f"config.toml is broken, I keep using the last good version: {e}")
 
     def items(self):
         txs = merge_history(self.history, self.store.transactions(), self.cfg)
         return txs, apply_mapping(split_bonus(classify_all(txs, self.cfg), self.cfg), self.mapping)
 
-    def kategorien(self) -> list[str]:
+    def categories(self) -> list[str]:
         _, items = self.items()
         since = self.now().date() - timedelta(days=365)
-        c = Counter(k.kategorie for k in items if k.art == BEWEGUNG and k.t.betrag < 0 and k.t.datum >= since
-                    and k.kategorie not in ("Unkategorisiert", "Einnahmen"))
-        rest = sorted(set(self.cfg.budget.get("kategorien", {})) - set(c))
-        return [k for k, _ in c.most_common()] + rest
+        c = Counter(k.category for k in items if k.kind == FLOW and k.t.amount < 0 and k.t.booking_date >= since
+                    and k.category not in ("Uncategorized", "Income", "Einnahmen"))
+        remainder = sorted(set(self.cfg.budget.get("categories", {})) - set(c))
+        return [k for k, _ in c.most_common()] + remainder
 
     def rebuild(self) -> None:
         with self._lock:
-            self._reload_config()  # picks up gelernt.toml right after a Telegram answer
+            self._reload_config()  # picks up learned.toml right after a Telegram answer
             txs, items = self.items()
             self.builder(txs, self.cfg, items)
 
-    def _konto_for(self, aspsp: str, iban: str) -> tuple[str, str]:
-        for k in self.cfg.konten:
+    def _account_for(self, aspsp: str, iban: str) -> tuple[str, str]:
+        for k in self.cfg.accounts:
             if iban and k.iban == iban.replace(" ", "").upper():
                 return iban, k.name
         if not iban:  # PayPal has no IBAN: use the configured account whose name mentions the provider
-            for k in self.cfg.konten:
+            for k in self.cfg.accounts:
                 if aspsp.lower() in k.name.lower():
                     return "", k.name
         return iban, (iban or aspsp)
@@ -98,8 +98,8 @@ class Daemon:
         log.warning("%s failed: %s", src, e)
         self.store.log_run(src, False, str(e))
         if self.store.failures_in_a_row(src) == 2:
-            self.bot.send(f"{name}: Abruf zweimal hintereinander fehlgeschlagen ({str(e)[:150]}). "
-                          "Details mit /status. Ich versuche es weiter; bei einem Freigabe-Problem hilft /verbinden.")
+            self.bot.send(f"{name}: fetching failed twice in a row ({str(e)[:150]}). "
+                          "Details with /status. I keep trying; for a consent problem use /connect.")
 
     # ---------- jobs ----------
     def sync_eb(self, aspsp: str) -> int:
@@ -108,18 +108,18 @@ class Daemon:
         new = 0
         try:
             for acc in consent["accounts"]:
-                konto, konto_name = self._konto_for(aspsp, acc.get("iban", ""))
-                known = [t.datum for t in self.store.transactions() if t.quelle == src and t.konto_name == konto_name]
+                account, account_name = self._account_for(aspsp, acc.get("iban", ""))
+                known = [t.booking_date for t in self.store.transactions() if t.source == src and t.account_name == account_name]
                 start = (max(known) - timedelta(days=5)) if known else self.now().date() - timedelta(days=365)
                 rows = self.eb.fetch(acc["uid"], start, longest=not known)
-                new += self.store.add_bookings(src, [(*enablebanking.to_transaction(r, konto, konto_name), r)
+                new += self.store.add_bookings(src, [(*enablebanking.to_transaction(r, account, account_name), r)
                                                      for r in rows])
             self.store.log_run(src, True)
         except ConsentError as e:
             self.store.log_run(src, False, str(e))
             # message first: if Telegram is down, nothing is marked and the next run tries again
-            self.bot.send(f"Die Freigabe für {name} ist abgelaufen oder wurde widerrufen. "
-                          "Bitte /verbinden senden und neu bestätigen.")
+            self.bot.send(f"The consent for {name} expired or was revoked. "
+                          "Please send /connect and confirm again.")
             consent["broken"] = True
             self.store.put(f"consent:{aspsp}", consent)
             return new
@@ -134,7 +134,7 @@ class Daemon:
         try:
             rows = []
             for ev in self.tr.fetch_events(30):
-                m = traderepublic.to_transaction(ev, self.tr_konto)
+                m = traderepublic.to_transaction(ev, self.tr_account)
                 if m:
                     rows.append((*m, ev))
             new = self.store.add_bookings("tr", rows)
@@ -144,8 +144,8 @@ class Daemon:
         except TRSessionExpired:
             today = self.now().date().isoformat()
             if self.store.get("tr_login_notified") != today:
-                self.bot.send("Trade Republic: Anmeldung abgelaufen. Tippe auf den Knopf und bestätige dann in der App.",
-                              [[("Jetzt anmelden", "tr:login")]])
+                self.bot.send("Trade Republic: login expired. Tap the button, then confirm in the app.",
+                              [[("Log in now", "tr:login")]])
                 self.store.put("tr_login_notified", today)
             return 0
         except Exception as e:
@@ -157,11 +157,11 @@ class Daemon:
             self.tr.login_start()
             self.tr.login_wait()
         except Exception as e:
-            self.bot.send(f"Trade Republic: Anmeldung fehlgeschlagen ({str(e)[:120]}). Später erneut versuchen.")
+            self.bot.send(f"Trade Republic: login failed ({str(e)[:120]}). Try again later.")
             return
         self.store.put("tr_force", True)
         self.store.put("tr_login_notified", "")
-        self.bot.send("✅ Trade Republic angemeldet. Ich hole die Buchungen.")
+        self.bot.send("✅ Trade Republic logged in. Fetching the bookings.")
 
     def start_tr_login(self) -> None:
         threading.Thread(target=self.tr_login_blocking, daemon=True).start()
@@ -170,14 +170,14 @@ class Daemon:
         _, items = self.items()
         qs = self.store.get("questions", {})
         known = {q["party_norm"] for q in qs.values()}
-        fetched = [k for k in items if k.t.quelle == "tr" or k.t.quelle.startswith("eb:")]  # not the history
+        fetched = [k for k in items if k.t.source == "tr" or k.t.source.startswith("eb:")]  # not the history
         todo = [q for q in open_questions(fetched) if q.party_norm not in known]
         if not todo:
             return
-        kats = self.kategorien()
-        ctx = BotContext(self.store, self.bot, self.eb, None, lambda: kats, self.start_tr_login, self.rebuild, self.banks)
+        cats = self.categories()
+        ctx = BotContext(self.store, self.bot, self.eb, None, lambda: cats, self.start_tr_login, self.rebuild, self.banks)
         for q in todo[:MAX_QUESTIONS]:
-            send_question(ctx, q, kats)
+            send_question(ctx, q, cats)
 
     def check_consents(self) -> None:
         for aspsp in self.banks:
@@ -186,8 +186,8 @@ class Daemon:
                 continue
             until = datetime.fromisoformat(c["valid_until"])
             if until - self.now() <= WARN_BEFORE:
-                self.bot.send(f"Die Freigabe für {aspsp} läuft am {until:%d.%m.%Y} ab. "
-                              "Bitte /verbinden senden und neu bestätigen.")
+                self.bot.send(f"The consent for {aspsp} expires on {until:%Y-%m-%d}. "
+                              "Please send /connect and confirm again.")
                 c["warned"] = True
                 self.store.put(f"consent:{aspsp}", c)
 
@@ -208,25 +208,25 @@ class Daemon:
                 pass
         self.rebuild()
 
-    def check_vertraege(self) -> None:
+    def check_contracts(self) -> None:
         """Telegram once per price increase (recent) and once per cancellation deadline (30 days ahead)."""
         from ..render import eur2
-        from ..vertraege import erkennen
+        from ..contracts import detect
         today = self.now().date()
         _, items = self.items()
-        for v in erkennen(items, today, self.cfg.vertraege):
-            if v.erhoeht_seit and (today - v.erhoeht_seit).days <= ERHOEHUNG_NEU_TAGE:
-                key = f"vertrag_erh:{v.key}:{v.betrag:.2f}"
+        for v in detect(items, today, self.cfg.contracts):
+            if v.increased_since and (today - v.increased_since).days <= INCREASE_NEWS_DAYS:
+                key = f"contract_increase:{v.key}:{v.amount:.2f}"
                 if not self.store.get(key):
-                    self.bot.send(f"📈 {v.name} ist teurer geworden: {eur2(v.vorher)} → {eur2(v.betrag)} "
-                                  f"({v.intervall}, seit {v.erhoeht_seit:%d.%m.%Y}).")
+                    self.bot.send(f"📈 {v.name} got more expensive: {eur2(v.previous)} → {eur2(v.amount)} "
+                                  f"({v.interval}, since {v.increased_since:%Y-%m-%d}).")
                     self.store.put(key, True)
-            if v.kuendigen_bis and 0 <= v.tage_bis_frist <= FRIST_TAGE:
-                key = f"vertrag_frist:{v.key}:{v.kuendigen_bis.isoformat()}"
+            if v.cancel_by and 0 <= v.days_to_deadline <= DEADLINE_DAYS:
+                key = f"contract_deadline:{v.key}:{v.cancel_by.isoformat()}"
                 if not self.store.get(key):
-                    self.bot.send(f"⏰ {v.name}: Kündigungsfrist am {v.kuendigen_bis:%d.%m.%Y} "
-                                  f"(in {v.tage_bis_frist} Tagen, Laufzeit endet {v.laufzeit_ende:%d.%m.%Y}). "
-                                  "Kündigen oder Tarif vergleichen?")
+                    self.bot.send(f"⏰ {v.name}: cancellation deadline on {v.cancel_by:%Y-%m-%d} "
+                                  f"(in {v.days_to_deadline} days, term ends {v.term_end:%Y-%m-%d}). "
+                                  "Cancel or compare offers?")
                     self.store.put(key, True)
 
     def backup(self) -> None:
@@ -239,9 +239,9 @@ class Daemon:
         with self.store.lock:
             self.store.db.backup(dst)
         dst.close()
-        if self.gelernt and self.gelernt.exists():
-            shutil.copy2(self.gelernt, self.backup_dir / f"gelernt-{day}.toml")
-        for pattern in ("bank-*.sqlite", "gelernt-*.toml"):
+        if self.learned and self.learned.exists():
+            shutil.copy2(self.learned, self.backup_dir / f"learned-{day}.toml")
+        for pattern in ("bank-*.sqlite", "learned-*.toml"):
             for old in sorted(self.backup_dir.glob(pattern))[:-BACKUPS_KEEP]:
                 old.unlink()
 
@@ -299,11 +299,11 @@ class Daemon:
                 self.store.put("backup_day", today)
             except Exception as e:
                 log.warning("backup failed: %s", e)
-        if self.store.get("vertraege_checked") != today:
+        if self.store.get("contracts_checked") != today:
             try:
-                self.check_vertraege()
+                self.check_contracts()
             finally:
-                self.store.put("vertraege_checked", today)
+                self.store.put("contracts_checked", today)
         if ran and ok and self.kuma:
             try:
                 self.kuma()

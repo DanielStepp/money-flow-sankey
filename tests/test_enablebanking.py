@@ -7,7 +7,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from finanz_sankey.sync.enablebanking import ConsentError, EBClient, to_transaction
+from money_flow_sankey.sync.enablebanking import ConsentError, EBClient, to_transaction
 
 FIX = Path(__file__).parent / "fixtures"
 APP = "00000000-0000-4000-8000-000000000000"
@@ -88,17 +88,17 @@ def test_to_transaction_bank():
     debit, credit = json.loads((FIX / "eb_bank_tx.json").read_text())[:2]
     ext, t = to_transaction(debit, "DE88", "Musterbank Giro")
     assert ext == "2026120800001"
-    assert (t.datum, t.betrag, t.gegenpartei, t.gegen_iban, t.konto, t.konto_name) == (
+    assert (t.booking_date, t.amount, t.counterparty, t.counter_iban, t.account, t.account_name) == (
         date(2026, 12, 8), -13.99, "Händler A", "DE00111111111111111111", "DE88", "Musterbank Giro")
-    assert t.zweck == "302-0000000-0000000 Händler A Mktp DE | Lastschrift / Belastung"
+    assert t.purpose == "302-0000000-0000000 Händler A Mktp DE | Lastschrift / Belastung"
     _, t2 = to_transaction(credit, "DE88", "Musterbank Giro")
-    assert (t2.betrag, t2.gegenpartei, t2.gegen_iban) == (3100.0, "Arbeitgeber GmbH", "DE00333333333333333333")
+    assert (t2.amount, t2.counterparty, t2.counter_iban) == (3100.0, "Arbeitgeber GmbH", "DE00333333333333333333")
 
 
 def test_to_transaction_paypal():
     [raw] = json.loads((FIX / "eb_paypal_tx.json").read_text())
     ext, t = to_transaction(raw, "", "PayPal")
-    assert (ext, t.datum, t.betrag, t.gegenpartei, t.zweck) == (
+    assert (ext, t.booking_date, t.amount, t.counterparty, t.purpose) == (
         "PP0000000001", date(2026, 12, 8), -12.99, "Online Shop", "")
 
 

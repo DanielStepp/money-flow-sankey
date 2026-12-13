@@ -12,7 +12,7 @@ from ..load import Transaction
 from .store import ext_id_fallback
 
 API = "https://api.enablebanking.com"
-REDIRECT_URL = "https://example.org/eb-callback"  # default; set FINANZ_SANKEY_REDIRECT_URL (must end in /eb-callback)
+REDIRECT_URL = "https://example.org/eb-callback"  # default; set MONEY_FLOW_SANKEY_REDIRECT_URL (must end in /eb-callback)
 COUNTRY = "DE"
 
 
@@ -78,13 +78,13 @@ class EBClient:
                 return out
 
 
-def to_transaction(raw: dict, konto: str, konto_name: str) -> tuple[str, Transaction]:
+def to_transaction(raw: dict, account: str, account_name: str) -> tuple[str, Transaction]:
     debit = raw.get("credit_debit_indicator") == "DBIT"
     amount = abs(float((raw.get("transaction_amount") or {}).get("amount") or 0))
     party = (raw.get("creditor") if debit else raw.get("debtor")) or {}
     party_acc = (raw.get("creditor_account") if debit else raw.get("debtor_account")) or {}
     d = raw.get("booking_date") or raw.get("transaction_date") or raw.get("value_date")
-    t = Transaction(datum=date.fromisoformat(d[:10]), betrag=-amount if debit else amount,
-                    gegenpartei=party.get("name") or "", gegen_iban=(party_acc.get("iban") or "").replace(" ", "").upper(),
-                    zweck=" | ".join(raw.get("remittance_information") or []), konto=konto, konto_name=konto_name)
-    return raw.get("entry_reference") or ext_id_fallback(konto or konto_name, t), t
+    t = Transaction(booking_date=date.fromisoformat(d[:10]), amount=-amount if debit else amount,
+                    counterparty=party.get("name") or "", counter_iban=(party_acc.get("iban") or "").replace(" ", "").upper(),
+                    purpose=" | ".join(raw.get("remittance_information") or []), account=account, account_name=account_name)
+    return raw.get("entry_reference") or ext_id_fallback(account or account_name, t), t

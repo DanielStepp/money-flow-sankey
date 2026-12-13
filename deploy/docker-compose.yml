@@ -1,7 +1,7 @@
 services:
   web:
     image: nginx:1.30-alpine
-    container_name: finanz-sankey
+    container_name: money-flow-sankey
     restart: unless-stopped
     ports:
       - "8098:80"
@@ -22,14 +22,14 @@ services:
       options: {max-size: "5m", max-file: "2"}
 
   sync:
-    image: finanz-sankey-sync:local   # built from the repo (deploy/Dockerfile)
-    container_name: finanz-sankey-sync
+    image: money-flow-sankey-sync:local   # built from the repo (deploy/Dockerfile)
+    container_name: money-flow-sankey-sync
     restart: unless-stopped
     environment:
       TZ: Europe/Berlin
       TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:?set your Telegram chat id}"
-      FINANZ_SANKEY_BANKS: "${FINANZ_SANKEY_BANKS:?comma-separated Enable Banking bank names}"   # Enable Banking ASPSP names
-      FINANZ_SANKEY_REDIRECT_URL: "${FINANZ_SANKEY_REDIRECT_URL:-https://example.org/eb-callback}"
+      MONEY_FLOW_SANKEY_BANKS: "${MONEY_FLOW_SANKEY_BANKS:?comma-separated Enable Banking bank names}"   # Enable Banking ASPSP names
+      MONEY_FLOW_SANKEY_REDIRECT_URL: "${MONEY_FLOW_SANKEY_REDIRECT_URL:-https://example.org/eb-callback}"
     volumes:
       - ./data:/data
       - ./secrets:/secrets:ro

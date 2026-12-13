@@ -1,90 +1,112 @@
 # Copy to config.toml (git-ignored) and fill in. Everything is optional:
-# without config the tool uses the Finanzguru categories + "Umbuchung" flag.
-# `finanz-sankey inspect export.csv` lists the account names/IBANs found in your export.
+# without config the tool uses the export's own categories and transfer flag.
+# `money-flow-sankey inspect export.csv` lists the account names/IBANs found in your export.
 
 # Your own name as it appears as counterparty on transfers to yourself.
-eigene_namen = ["Max Mustermann"]
+own_names = ["Max Mustermann"]
 
-# Use Finanzguru's own main/subcategories (true) or only your rules below (false).
-finanzguru_kategorien = true
+# Use the categories from the export (Finanzguru main/subcategory) (true) or only your rules below (false).
+use_finanzguru_categories = true
 
-# Regex hints (case-insensitive); the defaults are shown.
-# spar_muster   = "trade ?republic|coinbase|scalable|bitpanda|tagesgeld|festgeld|sparplan|depot|wertpapier|sparkonto"
-# zins_muster   = "zins|dividende|ausschuettung|ausschüttung|interest|saveback|round ?up"
-# invest_muster = "kauf|verkauf|sparplan|order|wertpapier|buy|sell|trade|ausführung|ausfuehrung"
+# First month of your fiscal year: 1 = calendar year (default), 7 = July–June, ...
+fiscal_year_start_month = 1
 
-# Own accounts. kind = "konsum" (giro, credit card, PayPal) or "spar" (Tagesgeld, depot, crypto).
-# Money from konsum -> spar counts as saving; konsum <-> konsum and spar <-> spar is ignored.
-# Booking lines that happen ON a spar account (ETF buys, the incoming side of a transfer) are
+# Regex hints (case-insensitive); the defaults are shown. They cover German and English bank texts.
+# savings_pattern  = "trade ?republic|coinbase|scalable|bitpanda|tagesgeld|festgeld|sparplan|depot|wertpapier|sparkonto"
+# interest_pattern = "zins|dividende|ausschuettung|ausschüttung|interest|saveback|round ?up"
+# trade_pattern    = "kauf|verkauf|sparplan|order|wertpapier|buy|sell|trade|ausführung|ausfuehrung"
+
+# Own accounts. kind = "spending" (checking, credit card, PayPal) or "savings" (savings, brokerage, crypto).
+# Money from spending -> savings counts as saving; spending <-> spending and savings <-> savings is ignored.
+# Booking lines that happen ON a savings account (ETF buys, the incoming side of a transfer) are
 # ignored too, except interest/dividends (= income) and card payments (= expense).
-[[konto]]
-name = "Girokonto"
+[[account]]
+name = "Checking"
 iban = "DE00 0000 0000 0000 0000 00"
-kind = "konsum"
+kind = "spending"
 
-[[konto]]
+[[account]]
 name = "Trade Republic"
 iban = "DE00 0000 0000 0000 0000 01"
 match = "trade ?republic"   # also recognise it by text when the IBAN is missing
-kind = "spar"
+kind = "savings"
 
-[[konto]]
+[[account]]
 name = "Coinbase"
 match = "coinbase"
-kind = "spar"
+kind = "savings"
 
-# Rules: first match wins, before Finanzguru's category.
-# feld = text (counterparty + purpose, default) | gegenpartei | zweck | gegen_iban
-# betrag = "" | "positiv" | "negativ"
-# Special categories: "intern" (ignore, e.g. credit card settlement when the card is in the
-# export too) and "sparen" (counts as saving; unterkategorie = target name).
-[[regel]]
-match = "kreditkartenabrechnung|easybank"
-kategorie = "intern"
+# Rules: first match wins, before the export's category.
+# field  = text (counterparty + purpose, default) | counterparty | purpose | counter_iban
+# amount = "" | "positive" | "negative"
+# Special categories: "internal" (ignore, e.g. a credit card settlement when the card account is in the
+# export too) and "savings" (counts as saving; subcategory = target name).
+[[rule]]
+match = "kreditkartenabrechnung|credit card statement"
+category = "internal"
 
-[[regel]]
+[[rule]]
 match = "rewe|edeka|lidl|aldi|penny|netto|kaufland"
-feld = "gegenpartei"
-kategorie = "Lebensmittel"
-unterkategorie = "Supermarkt"
+field = "counterparty"
+category = "Groceries"
+subcategory = "Supermarket"
 
-[[regel]]
-match = "fitnessstudio"
-kategorie = "Freizeit"
-unterkategorie = "Sport"
+[[rule]]
+match = "fitness"
+category = "Leisure"
+subcategory = "Sport"
 
 # If column detection fails, map logical field -> exact header of your file:
-# [spalten]
-# datum = "Buchungstag"
-# betrag = "Betrag"
-# gegenpartei = "Beguenstigter/Auftraggeber"
-# kategorie = "Analyse-Hauptkategorie"
+# [columns]
+# booking_date = "Buchungstag"
+# amount = "Betrag"
+# counterparty = "Beguenstigter/Auftraggeber"
+# category = "Analyse-Hauptkategorie"
 
 # Optional rule fields:
-#   ab = "2026-12-03"          rule only applies to bookings on/after this day
-#   fester_betrag = 19.90      split: this part gets kategorie/unterkategorie ...
-#   rest = "sparen"            ... and the remainder goes here ("sparen" or a category)
-#   rest_unterkategorie = "Rücklage Verein"
-# Example: monthly 100 € to a side account that only pays a 19.90 € club fee
-# [[regel]]
+#   since = "2027-01-01"        rule only applies to bookings on/after this day
+#   fixed_amount = 19.90        split: this part gets category/subcategory ...
+#   remainder = "savings"       ... and the rest goes here ("savings" or a category)
+#   remainder_subcategory = "Club reserve"
+#   keep_transfer = true        only re-categorise; own-account transfers stay transfers
+#   account = "paypal"          only bookings on matching own accounts
+# Example: 100 € a month to a side account that only pays a 19.90 € club fee
+# [[rule]]
 # match = "DE00123456781234567890"
-# feld = "gegen_iban"
-# ab = "2026-12-03"
-# kategorie = "Freizeit"
-# unterkategorie = "Sport"
-# fester_betrag = 19.90
-# rest = "sparen"
-# rest_unterkategorie = "Rücklage Verein"
+# field = "counter_iban"
+# since = "2027-01-01"
+# category = "Leisure"
+# subcategory = "Sport"
+# fixed_amount = 19.90
+# remainder = "savings"
+# remainder_subcategory = "Club reserve"
 
-# --- Verträge: werden automatisch aus regelmäßigen Abbuchungen erkannt (Seite "Verträge").
-# Hier nur Namen, Fristen und Notizen ergänzen oder Fehlerkennungen ausblenden.
-[[vertrag]]
-match = "netzanbieter"          # Regex auf die Gegenpartei
-name = "Internet Zuhause"
-laufzeit_ende = "2027-04-15"
-kuendigungsfrist_monate = 1     # Telegram meldet sich 30 Tage vor "kündigen bis"
-notiz = "Tarif 100 Mbit"
+# Split a salary payment that is clearly above the usual salary into salary + bonus.
+# [bonus]
+# match = "employer inc"
+# factor = 1.3                 # > 1.3 × median salary of the surrounding months
+# paid_following_year = false  # true: show the bonus earned in a fiscal year (paid in the next one)
 
-[[vertrag]]
+# Monthly plan, shown as "Plan" next to "Actual".
+# [budget]
+# net = 3000                   # default: your plannable income
+# savings_target = 800
+# buffer = 100
+# [budget.categories]
+# Housing = 1100
+# Groceries = 400
+# [budget.savings_plans]
+# "MSCI World" = 600
+
+# --- Contracts are detected automatically from regular debits (page "Contracts").
+# Add names, terms and notes here or hide false positives.
+[[contract]]
+match = "isp"                   # regex on the counterparty
+name = "Home internet"
+term_end = "2027-04-15"
+notice_months = 1               # the Telegram bot reminds you 30 days before "cancel by"
+note = "100 Mbit plan"
+
+[[contract]]
 match = "^msci"
-ignorieren = true
+ignore = true

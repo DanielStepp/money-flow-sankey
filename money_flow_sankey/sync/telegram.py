@@ -13,10 +13,10 @@ import requests
 from .categorise import Question, add_learned_rule
 from .store import Store
 
-ASPSPS = ("Musterbank", "PayPal")  # test default only; set with FINANZ_SANKEY_BANKS (Enable Banking ASPSP names)
-HILFE = ("Befehle: /verbinden (Banken freigeben), /status (letzter Abruf, Freigaben). "
-         "Nach einer Freigabe die komplette Adresse der Fehlerseite hier einfügen.")
-UNBEKANNT = "Dieser Link gehört zu keiner offenen Anfrage. Bitte /verbinden neu starten."
+ASPSPS = ("Musterbank", "PayPal")  # test default only; set with MONEY_FLOW_SANKEY_BANKS (Enable Banking ASPSP names)
+HELP = ("Commands: /connect (grant bank access), /status (last fetch, consents). "
+        "After granting access, paste the full address of the error page here.")
+UNKNOWN = "This link does not belong to an open request. Please start /connect again."
 
 
 class Bot:
@@ -54,34 +54,34 @@ class BotContext:
     store: Store
     bot: Bot
     eb: object  # EBClient (or a fake in tests)
-    gelernt: Path
-    kategorien: Callable[[], list[str]]  # expense categories, most used first
+    learned: Path
+    categories: Callable[[], list[str]]  # expense categories, most used first
     start_tr_login: Callable[[], None]
     rebuild: Callable[[], None]
     banks: tuple[str, ...] = ASPSPS
 
 
 def _eur(x: float) -> str:
-    return f"{x:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{x:,.2f} €"
 
 
 def _rows(pairs: list[tuple[str, str]], per_row: int = 2) -> list[list[tuple[str, str]]]:
     return [pairs[i:i + per_row] for i in range(0, len(pairs), per_row)]
 
 
-def send_question(ctx: BotContext, q: Question, kats: list[str]) -> str:
+def send_question(ctx: BotContext, q: Question, cats: list[str]) -> str:
     """One message per unknown counterparty; returns the question id used in the buttons."""
     with ctx.store.lock:
         qs = ctx.store.get("questions", {})
         qid = str(max((int(k) for k in qs), default=0) + 1)
-        qs[qid] = {"party_norm": q.party_norm, "gegenpartei": q.gegenpartei, "kats": kats, "answered": False}
+        qs[qid] = {"party_norm": q.party_norm, "counterparty": q.counterparty, "cats": cats, "answered": False}
         ctx.store.put("questions", qs)
-    lines = [f"Neue Gegenpartei: {q.gegenpartei}"]
-    for t in q.beispiele[:3]:
-        lines.append(f"• {t.datum:%d.%m.%Y}  {_eur(t.betrag)}  {t.zweck[:60]}".rstrip())
-    lines.append("Welche Kategorie?")
-    buttons = [(k, f"kat:{qid}:{i}") for i, k in enumerate(kats[:8])]
-    buttons += [("Umbuchung/intern", f"kat:{qid}:i"), ("Andere…", f"mehr:{qid}")]
+    lines = [f"New counterparty: {q.counterparty}"]
+    for t in q.examples[:3]:
+        lines.append(f"• {t.booking_date:%Y-%m-%d}  {_eur(t.amount)}  {t.purpose[:60]}".rstrip())
+    lines.append("Which category?")
+    buttons = [(k, f"cat:{qid}:{i}") for i, k in enumerate(cats[:8])]
+    buttons += [("Transfer/internal", f"cat:{qid}:i"), ("Other…", f"more:{qid}")]
     ctx.bot.send("\n".join(lines), _rows(buttons))
     return qid
 
@@ -91,30 +91,30 @@ def _answer(ctx: BotContext, qid: str, idx: str) -> str:
         qs = ctx.store.get("questions", {})
         q = qs.get(qid)
         if not q or q["answered"]:
-            return "Schon beantwortet."
-        kat = "intern" if idx == "i" else q["kats"][int(idx)]
-        add_learned_rule(ctx.gelernt, q["party_norm"], kat)
+            return "Already answered."
+        cat = "internal" if idx == "i" else q["cats"][int(idx)]
+        add_learned_rule(ctx.learned, q["party_norm"], cat)
         q["answered"] = True
         ctx.store.put("questions", qs)
-    ctx.bot.send(f"✓ {q['gegenpartei']} → {'Umbuchung/intern' if kat == 'intern' else kat}")
+    ctx.bot.send(f"✓ {q['counterparty']} → {'Transfer/internal' if cat == 'internal' else cat}")
     ctx.rebuild()
-    return "Gespeichert"
+    return "Saved"
 
 
 def _more(ctx: BotContext, qid: str) -> None:
     q = ctx.store.get("questions", {}).get(qid)
     if q and not q["answered"]:
-        ctx.bot.send(f"Alle Kategorien für {q['gegenpartei']}:",
-                     _rows([(k, f"kat:{qid}:{i}") for i, k in enumerate(q["kats"])]))
+        ctx.bot.send(f"All categories for {q['counterparty']}:",
+                     _rows([(k, f"cat:{qid}:{i}") for i, k in enumerate(q["cats"])]))
 
 
-def _verbinden(ctx: BotContext) -> None:
+def _connect(ctx: BotContext) -> None:
     pending = ctx.store.get("pending_auth", {})
     for aspsp in ctx.banks:
         state = str(uuid.uuid4())
         url = ctx.eb.start_auth(aspsp, state)
         pending[state] = {"aspsp": aspsp, "created": datetime.now(timezone.utc).isoformat()}
-        ctx.bot.send(f"{aspsp} freigeben: {url}\nDanach die komplette Adresse der Fehlerseite hier einfügen.")
+        ctx.bot.send(f"Grant access for {aspsp}: {url}\nThen paste the full address of the error page here.")
     ctx.store.put("pending_auth", pending)
 
 
@@ -123,38 +123,38 @@ def _callback_url(ctx: BotContext, text: str) -> None:
     state = (q.get("state") or [""])[0]
     pending = ctx.store.get("pending_auth", {})
     if state not in pending:
-        ctx.bot.send(UNBEKANNT)
+        ctx.bot.send(UNKNOWN)
         return
     aspsp = pending.pop(state)["aspsp"]
     ctx.store.put("pending_auth", pending)
     if "error" in q:
         desc = (q.get("error_description") or q["error"])[0]
-        ctx.bot.send(f"{aspsp}: Freigabe abgelehnt oder abgebrochen ({desc}). Bitte /verbinden neu starten.")
+        ctx.bot.send(f"{aspsp}: access denied or cancelled ({desc}). Please start /connect again.")
         return
     try:
         s = ctx.eb.create_session(q["code"][0])
     except Exception as e:  # expired code, network: tell the user instead of killing the bot
-        ctx.bot.send(f"{aspsp}: Verbinden fehlgeschlagen ({str(e)[:120]}). Bitte /verbinden neu starten.")
+        ctx.bot.send(f"{aspsp}: connecting failed ({str(e)[:120]}). Please start /connect again.")
         return
     ctx.store.put(f"consent:{aspsp}", s)
     until = s.get("valid_until") or ""
-    ctx.bot.send(f"✅ {aspsp} verbunden ({len(s['accounts'])} Konto/Konten), gültig bis "
-                 f"{datetime.fromisoformat(until):%d.%m.%Y}." if until else f"✅ {aspsp} verbunden.")
+    ctx.bot.send(f"✅ {aspsp} connected ({len(s['accounts'])} account(s)), valid until "
+                 f"{datetime.fromisoformat(until):%Y-%m-%d}." if until else f"✅ {aspsp} connected.")
 
 
 def _status(ctx: BotContext) -> None:
     lines = []
     for src, name in [(f"eb:{b}", b) for b in ctx.banks] + [("tr", "Trade Republic")]:
         r = ctx.store.last_run(src)
-        lines.append(f"{name}: " + (f"{r[0][:16].replace('T', ' ')} UTC {'ok' if r[1] else 'Fehler: ' + r[2][:80]}"
-                                    if r else "noch kein Abruf"))
+        lines.append(f"{name}: " + (f"{r[0][:16].replace('T', ' ')} UTC {'ok' if r[1] else 'error: ' + r[2][:80]}"
+                                    if r else "no fetch yet"))
     for aspsp in ctx.banks:
         c = ctx.store.get(f"consent:{aspsp}")
         if c and c.get("broken"):
-            lines.append(f"Freigabe {aspsp}: abgelaufen/widerrufen, bitte /verbinden")
+            lines.append(f"Consent {aspsp}: expired/revoked, please /connect")
         else:
-            lines.append(f"Freigabe {aspsp}: " + (f"bis {datetime.fromisoformat(c['valid_until']):%d.%m.%Y}"
-                                                  if c and c.get("valid_until") else "keine"))
+            lines.append(f"Consent {aspsp}: " + (f"until {datetime.fromisoformat(c['valid_until']):%Y-%m-%d}"
+                                                  if c and c.get("valid_until") else "none"))
     ctx.bot.send("\n".join(lines))
 
 
@@ -165,13 +165,13 @@ def handle_update(update: dict, ctx: BotContext) -> None:
             return
         data = cq.get("data") or ""
         note = ""
-        if data.startswith("kat:"):
+        if data.startswith("cat:"):
             _, qid, idx = data.split(":", 2)
             note = _answer(ctx, qid, idx)
-        elif data.startswith("mehr:"):
+        elif data.startswith("more:"):
             _more(ctx, data.split(":", 1)[1])
         elif data == "tr:login":
-            ctx.bot.send("Trade Republic: Bitte die Anmeldung jetzt in der Trade-Republic-App bestätigen.")
+            ctx.bot.send("Trade Republic: please confirm the login in the Trade Republic app now.")
             ctx.start_tr_login()
         ctx.bot.answer_callback(cq["id"], note)
         return
@@ -179,14 +179,14 @@ def handle_update(update: dict, ctx: BotContext) -> None:
     if (m.get("chat") or {}).get("id") != ctx.bot.chat_id:
         return
     text = (m.get("text") or "").strip()
-    if text.startswith("/verbinden"):
-        _verbinden(ctx)
+    if text.startswith("/connect"):
+        _connect(ctx)
     elif text.startswith("/status"):
         _status(ctx)
     elif "eb-callback?" in text:
         _callback_url(ctx, text)
     else:
-        ctx.bot.send(HILFE)
+        ctx.bot.send(HELP)
 
 
 def poll_once(ctx: BotContext, timeout: int = 50) -> None:
